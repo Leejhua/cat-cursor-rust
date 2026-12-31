@@ -91,6 +91,8 @@ pub struct App {
     pub settings: AppSettings,
     pub state_machine: CatStateMachine,
     pub sound: SoundEngine,
+    /// Rolling / trailing animation state for the yarn-ball pointer dot.
+    pub dot_anim: PointerDotAnim,
     last_settings_generation: u64,
 }
 
@@ -132,7 +134,13 @@ impl App {
             None,
         );
         let last_settings_generation = settings.generation;
-        App { settings, state_machine, sound, last_settings_generation }
+        App {
+            settings,
+            state_machine,
+            sound,
+            dot_anim: PointerDotAnim::default(),
+            last_settings_generation,
+        }
     }
 
     /// Pushes current settings into the subsystems (sound engine, state machine config).
@@ -299,11 +307,17 @@ impl App {
         };
 
         // ----- render the pointer dot -----
+        self.dot_anim.update(pointer, dt);
         let dot = if self.settings.pointer_dot_style != PointerDotStyle::Off
             && self.settings.follow_mode.follows_cursor()
             && !snapshot.is_avoiding_typing_input
         {
-            Some(render_pointer_dot(self.settings.pointer_dot_style, pointer, scale))
+            Some(render_pointer_dot(
+                self.settings.pointer_dot_style,
+                pointer,
+                scale,
+                &self.dot_anim,
+            ))
         } else {
             None
         };
@@ -312,9 +326,78 @@ impl App {
     }
 }
 
+/// Per-frame animation state for the yarn-ball pointer dot: rolling angle plus a
+/// two-stage lag (fast "trail" for the thread root, slower "trail_lag" for the tip)
+/// so the loose end whips behind the ball and sags when the cursor stops.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PointerDotAnim {
+    prev_pointer: Option<Point>,
+    /// Accumulated rolling rotation of the wound threads, radians (wrapped to [0, TAU)).
+    pub roll_angle: f64,
+    /// Fast-lag trail offset in points (points opposite to the cursor velocity).
+    pub trail: Point,
+    /// Slow-lag trail offset in points, used for the thread tip (the "dragged" feel).
+    pub trail_lag: Point,
+}
+
+impl PointerDotAnim {
+    const ROLL_RADIUS: f64 = 6.4;
+    const TRAIL_TAU_FAST: f64 = 0.085;
+    const TRAIL_TAU_SLOW: f64 = 0.24;
+    const TRAIL_CAP: f64 = 6.5;
+    const LAG_CAP: f64 = 10.5;
+
+    /// Advances the animation with the latest pointer position and frame dt.
+    pub fn update(&mut self, pointer: Point, dt: f64) {
+        let dt = dt.clamp(0.0, 0.1);
+        if let Some(prev) = self.prev_pointer {
+            if dt > 1e-4 {
+                let vx = (pointer.x - prev.x) / dt;
+                let vy = (pointer.y - prev.y) / dt;
+                // Rolling: horizontal travel (plus a dash of vertical) over the radius.
+                let roll = (pointer.x - prev.x) + (pointer.y - prev.y) * 0.35;
+                self.roll_angle = (self.roll_angle + roll / Self::ROLL_RADIUS)
+                    .rem_euclid(std::f64::consts::TAU);
+                // Trail target points opposite to the velocity, with gravity sag at rest.
+                let k = 0.020;
+                let mut tx = -vx * k;
+                let mut ty = -vy * k;
+                let mag = (tx * tx + ty * ty).sqrt();
+                if mag > Self::TRAIL_CAP {
+                    tx *= Self::TRAIL_CAP / mag;
+                    ty *= Self::TRAIL_CAP / mag;
+                }
+                if mag < 0.35 {
+                    ty -= 1.1; // idle sag
+                }
+                let a_fast = 1.0 - (-dt / Self::TRAIL_TAU_FAST).exp();
+                let a_slow = 1.0 - (-dt / Self::TRAIL_TAU_SLOW).exp();
+                self.trail.x += (tx - self.trail.x) * a_fast;
+                self.trail.y += (ty - self.trail.y) * a_fast;
+                let lag_cap = Self::LAG_CAP;
+                let lmag = (self.trail.x * self.trail.x + self.trail.y * self.trail.y).sqrt();
+                let (lx, ly) = if lmag > 1e-6 {
+                    let scaled = (lmag * 1.6).min(lag_cap);
+                    (self.trail.x / lmag * scaled, self.trail.y / lmag * scaled)
+                } else {
+                    (0.0, -0.6)
+                };
+                self.trail_lag.x += (lx - self.trail_lag.x) * a_slow;
+                self.trail_lag.y += (ly - self.trail_lag.y) * a_slow;
+            }
+        }
+        self.prev_pointer = Some(pointer);
+    }
+}
+
 /// Renders the pointer dot sprite (`PointerDotView.draw` port) centered on `center`
 /// (logical). The laser halo radial gradient is approximated with concentric alpha rings.
-fn render_pointer_dot(style: PointerDotStyle, center: Point, scale: f64) -> FrameImage {
+fn render_pointer_dot(
+    style: PointerDotStyle,
+    center: Point,
+    scale: f64,
+    anim: &PointerDotAnim,
+) -> FrameImage {
     let size = DOT_WINDOW_SIZE;
     let dev = (size * scale).ceil().max(1.0) as u32;
     let mut canvas = CatCanvas::new(dev, dev);
@@ -348,7 +431,9 @@ fn render_pointer_dot(style: PointerDotStyle, center: Point, scale: f64) -> Fram
         }
         PointerDotStyle::Yarn => {
             // A little ball of yarn the cat chases. Port extension (not in the Swift
-            // original): coral ball with wound-thread arcs, white rim, trailing loose end.
+            // original): the coral ball's wound threads ROLL with the cursor travel, and
+            // the loose end is DRAGGED behind the ball via a two-stage lag (see
+            // PointerDotAnim). Shadow and white rim stay rotation-invariant.
             let r = 6.4;
             let bcx = c.x - 1.2;
             let bcy = c.y + 2.6;
@@ -366,11 +451,14 @@ fn render_pointer_dot(style: PointerDotStyle, center: Point, scale: f64) -> Fram
             canvas.set_fill_color(Color::hex(0xE2575E, 1.0));
             canvas.fill_ellipse(Rect::new(bcx - r, bcy - r, r * 2.0, r * 2.0));
 
-            // Wound threads, clipped to the ball.
+            // Wound threads, clipped to the ball and rotated by the rolling angle.
             canvas.save();
             canvas.begin_path();
             canvas.add_ellipse(bcx, bcy, r, r);
             canvas.clip();
+            canvas.translate(bcx, bcy);
+            canvas.rotate(anim.roll_angle);
+            canvas.translate(-bcx, -bcy);
 
             canvas.set_line_cap(LineCap::Round);
             // Shallow wraps across the ball (alternating curvature = wound look).
@@ -410,13 +498,47 @@ fn render_pointer_dot(style: PointerDotStyle, center: Point, scale: f64) -> Fram
             canvas.add_ellipse(bcx, bcy, r, r);
             canvas.stroke_path();
 
-            // Loose end trailing off the lower-right of the ball.
+            // Loose end: root anchored on the rim toward the fast trail direction,
+            // tip driven by the slower lag so it whips behind and sags at rest.
+            let (mut tdx, mut tdy) = (anim.trail.x, anim.trail.y);
+            let tmag = (tdx * tdx + tdy * tdy).sqrt();
+            if tmag > 1e-6 {
+                tdx /= tmag;
+                tdy /= tmag;
+            } else {
+                tdx = 0.0;
+                tdy = -1.0;
+            }
+            let root_x = bcx + tdx * (r - 0.8);
+            let root_y = bcy + tdy * (r - 0.8);
+
+            let (lx, ly) = (anim.trail_lag.x, anim.trail_lag.y);
+            let lmag = (lx * lx + ly * ly).sqrt();
+            let (nx, ny) = if lmag > 1e-6 { (lx / lmag, ly / lmag) } else { (0.0, -1.0) };
+            let tip_dist = (r + 1.6 + lmag).min(16.0);
+            let tip_x = bcx + nx * tip_dist;
+            let tip_y = bcy + ny * tip_dist;
+
+            // Whip bend: push the control point perpendicular to the root→tip chord.
+            let mid_x = (root_x + tip_x) * 0.5;
+            let mid_y = (root_y + tip_y) * 0.5;
+            let (px, py) = (-(tip_y - root_y), tip_x - root_x);
+            let plen = (px * px + py * py).sqrt().max(1e-6);
+            let bend = (lmag * 0.18).min(2.0);
+            let ctrl_x = mid_x + px / plen * bend;
+            let ctrl_y = mid_y + py / plen * bend;
+
             canvas.set_stroke_color(Color::hex(0xD6535B, 1.0));
-            canvas.set_line_width(1.25);
+            canvas.set_line_width(1.3);
             canvas.begin_path();
-            canvas.move_to(bcx + 4.2, bcy - 4.8);
-            canvas.quad_to(bcx + 8.8, bcy - 6.6, bcx + 11.0, bcy - 3.6);
-            canvas.quad_to(bcx + 12.4, bcy - 1.4, bcx + 10.2, bcy - 0.9);
+            canvas.move_to(root_x, root_y);
+            canvas.quad_to(ctrl_x, ctrl_y, tip_x, tip_y);
+            canvas.stroke_path();
+
+            // Tiny curl at the tip so the loose end reads as yarn, not a wire.
+            canvas.set_line_width(0.9);
+            canvas.begin_path();
+            canvas.add_ellipse(tip_x, tip_y, 1.0, 1.0);
             canvas.stroke_path();
         }
         PointerDotStyle::Laser => {
@@ -472,7 +594,12 @@ mod tests {
 
     #[test]
     fn yarn_dot_renders_visible_pixels() {
-        let frame = render_pointer_dot(PointerDotStyle::Yarn, Point::new(500.0, 300.0), 1.0);
+        let frame = render_pointer_dot(
+            PointerDotStyle::Yarn,
+            Point::new(500.0, 300.0),
+            1.0,
+            &PointerDotAnim::default(),
+        );
         assert_eq!(frame.width, DOT_WINDOW_SIZE as u32);
         assert_eq!(frame.height, DOT_WINDOW_SIZE as u32);
         assert!(has_visible_pixel(&frame), "yarn dot should draw something");
@@ -484,13 +611,52 @@ mod tests {
     }
 
     #[test]
+    fn yarn_rolls_with_horizontal_travel() {
+        let mut anim = PointerDotAnim::default();
+        anim.update(Point::new(100.0, 100.0), 0.016);
+        let before = anim.roll_angle;
+        anim.update(Point::new(110.0, 100.0), 0.016); // 10 pt to the right
+        assert!(anim.roll_angle > before, "moving right should roll forward");
+        // 10 pt / 6.4 radius ≈ 1.56 rad
+        let delta = anim.roll_angle - before;
+        assert!((delta - 10.0 / 6.4).abs() < 1e-6);
+        let before_left = anim.roll_angle;
+        anim.update(Point::new(90.0, 100.0), 0.016); // 20 pt back to the left
+        assert!(anim.roll_angle != before_left, "moving left should change the angle");
+    }
+
+    #[test]
+    fn yarn_thread_trails_behind_motion_and_sags_at_rest() {
+        let mut anim = PointerDotAnim::default();
+        // Move right quickly for a few frames: the trail must point LEFT (negative x).
+        let mut x = 100.0;
+        for _ in 0..8 {
+            x += 25.0;
+            anim.update(Point::new(x, 100.0), 0.016);
+        }
+        assert!(anim.trail.x < -1.0, "trail should lag opposite to motion, got {:?}", anim.trail);
+        assert!(anim.trail_lag.x < -1.0, "slow lag should also trail behind");
+        // Now hold still: both offsets relax and sag downward.
+        for _ in 0..40 {
+            anim.update(Point::new(x, 100.0), 0.016);
+        }
+        assert!(anim.trail.x.abs() < 0.5, "trail should relax when idle");
+        assert!(anim.trail.y < -0.3, "thread should sag downward at rest, got {:?}", anim.trail);
+    }
+
+    #[test]
     fn classic_and_laser_dots_render() {
         for style in [PointerDotStyle::Classic, PointerDotStyle::Laser] {
-            let frame = render_pointer_dot(style, Point::ZERO, 2.0);
+            let frame = render_pointer_dot(style, Point::ZERO, 2.0, &PointerDotAnim::default());
             assert_eq!(frame.width, (DOT_WINDOW_SIZE * 2.0) as u32);
             assert!(has_visible_pixel(&frame), "{style:?} should draw something");
         }
-        let off = render_pointer_dot(PointerDotStyle::Off, Point::ZERO, 1.0);
+        let off = render_pointer_dot(
+            PointerDotStyle::Off,
+            Point::ZERO,
+            1.0,
+            &PointerDotAnim::default(),
+        );
         assert!(!has_visible_pixel(&off), "off style must be fully transparent");
     }
 }
