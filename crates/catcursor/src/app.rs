@@ -79,6 +79,48 @@ pub struct FrameImage {
     pub logical_size: f64,
 }
 
+/// Lightweight frame-timing instrumentation (Windows and Linux run loops).
+/// Enabled per run with the `CATCURSOR_PERF=1` environment variable; reports to stderr.
+#[derive(Default)]
+pub struct PerfStats {
+    frames: u32,
+    window_ns: u128,
+    sim_ns: u128,
+    present_ns: u128,
+}
+
+impl PerfStats {
+    pub fn enabled() -> bool {
+        std::env::var("CATCURSOR_PERF").map(|v| v != "0").unwrap_or(false)
+    }
+
+    /// Records one frame and returns a report string every 300 frames (~5 s at 60 Hz).
+    pub fn record(&mut self, frame_ns: u128, sim_ns: u128, present_ns: u128) -> Option<String> {
+        self.frames += 1;
+        self.window_ns += frame_ns;
+        self.sim_ns += sim_ns;
+        self.present_ns += present_ns;
+        if self.frames < 300 {
+            return None;
+        }
+        let f = self.frames as f64;
+        let avg_frame_ms = self.window_ns as f64 / f / 1e6;
+        let msg = format!(
+            "perf: {} frames | avg frame {:.2} ms (sim {:.2} ms, present {:.2} ms) | {:.1} fps",
+            self.frames,
+            avg_frame_ms,
+            self.sim_ns as f64 / f / 1e6,
+            self.present_ns as f64 / f / 1e6,
+            1000.0 / avg_frame_ms
+        );
+        self.frames = 0;
+        self.window_ns = 0;
+        self.sim_ns = 0;
+        self.present_ns = 0;
+        Some(msg)
+    }
+}
+
 /// Per-frame render output.
 pub struct FrameOutput {
     /// `None` when the cat is disabled/hidden — the platform should hide its overlay.

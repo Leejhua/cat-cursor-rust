@@ -27,7 +27,7 @@ use catcore::localization::AppStrings;
 use catcore::types::CursorFollowMode;
 
 use crate::actions::apply_tray_action;
-use crate::app::{App, InputEvent};
+use crate::app::{App, InputEvent, PerfStats};
 use crate::platform::TrayAction;
 use crate::settings_store;
 
@@ -100,11 +100,14 @@ pub fn run() -> Result<(), String> {
     let mut frame_counter: u32 = 0;
     let mut last_frame = Instant::now();
     let mut next_frame = Instant::now();
+    let perf_enabled = PerfStats::enabled();
+    let mut perf = PerfStats::default();
     let mut last_saved_generation = app.settings.generation;
     let mut last_save_time = Instant::now();
 
     // 5. Frame loop.
     while !quit {
+        let frame_start = Instant::now();
         next_frame += FRAME_DURATION;
 
         // --- Wayland pump (configures, hotplug, frame callbacks) ---
@@ -161,7 +164,11 @@ pub fn run() -> Result<(), String> {
         let dt = now.duration_since(last_frame).as_secs_f64().clamp(0.0, 0.1);
         last_frame = now;
 
+        let sim_start = Instant::now();
         let output = app.step_frame(dt, pointer, work_area_now, overlay.scale_factor());
+        let sim_ns = sim_start.elapsed().as_nanos();
+
+        let present_start = Instant::now();
         match &output.cat {
             Some(frame) => overlay.present_cat(frame),
             None => overlay.hide_cat(),
@@ -171,6 +178,13 @@ pub fn run() -> Result<(), String> {
             None => overlay.hide_dot(),
         }
         overlay.end_frame();
+        let present_ns = present_start.elapsed().as_nanos();
+
+        if perf_enabled {
+            if let Some(msg) = perf.record(frame_start.elapsed().as_nanos(), sim_ns, present_ns) {
+                eprintln!("{msg}");
+            }
+        }
 
         // --- settings persistence (throttled) ---
         if app.settings.generation != last_saved_generation
