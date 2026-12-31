@@ -3,7 +3,7 @@ name = "catcore"
 description = "Platform-independent core of Cat Cursor (port of CatCursorCore from the macOS Swift original)"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file = "../../LICENSE"
 
 [dependencies]
 tiny-skia = "0.11"

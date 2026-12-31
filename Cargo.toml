@@ -5,7 +5,6 @@ members = ["crates/catcore", "crates/catcursor"]
 [workspace.package]
 version = "0.1.1"
 edition = "2021"
-license = "LicenseRef-MIT-NC"
 
 [profile.release]
 opt-level = 3

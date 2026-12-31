@@ -1,5 +1,7 @@
 # Cat Cursor — Windows & Linux (KDE Plasma Wayland) Edition
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
 A Rust port of [**wxwxOk/cat-cursor**](https://github.com/wxwxOk/cat-cursor) — the procedural 3D
 desktop cat companion originally written in pure Swift for macOS. A procedurally animated cat
 (a real-time IK skeleton rendered through an SDF metaball + marching-squares "die-cut sticker"
@@ -21,7 +23,7 @@ upstream core (`CatCursorCore` → `crates/catcore`) plus entirely new platform 
 reused (layered windows / layer-shell surfaces, global input, tray, audio, settings).
 
 - Upstream (Swift, macOS): <https://github.com/wxwxOk/cat-cursor> — **MIT License**
-- This port (Rust, Windows/Linux): **MIT Non-Commercial** (see [License](#license))
+- This port (Rust, Windows/Linux): **MIT + No Capture (MITNC-1.1)** (see [License](#license))
 - The upstream MIT notice is preserved verbatim in [`LICENSE-UPSTREAM`](LICENSE-UPSTREAM).
 
 ## Platform implementations
@@ -147,10 +149,20 @@ logical coordinate policy, the caller-established Y-up rendering contract, etc.)
 
 ## License
 
-This port is released under the **MIT Non-Commercial License (MIT-NC)** — free for personal
-and non-commercial use; commercial use is not permitted. See [`LICENSE`](LICENSE).
+This port is released under the **MIT + No Capture License (`MITNC-1.1`)** —
+a source-available, MIT-style permissive license. Commercial use, forks and resale are
+**free and unrestricted**, with one conduct-based exclusion: entities that train
+general-purpose AI models on public works **and** either (a) impose asymmetric research
+restrictions on the public while keeping their own models unrestricted, or (b) VIP-gate
+frontier models to select partners, lose the grant (and regain it 30 days after the
+conduct stops). See [`LICENSE`](LICENSE) for the full, binding text —
+canonical license home: <https://github.com/the-shop/mitnc>.
 
-It is a derivative work of [cat-cursor](https://github.com/wxwxOk/cat-cursor) by **wxwxOk**,
-which is MIT-licensed; that upstream license (<code>(c) 2026 wxwxOk</code>) is preserved
-verbatim in [`LICENSE-UPSTREAM`](LICENSE-UPSTREAM) and the original code remains available
-from the upstream repository under its original terms.
+- `LICENSE` — MITNC-1.1 (c) 2026 Leejhua, covers this Rust port and its platform layers.
+- `LICENSE-UPSTREAM` — the original **MIT** license of
+  [cat-cursor](https://github.com/wxwxOk/cat-cursor) by **wxwxOk**, preserved verbatim as
+  required; the upstream code remains available under its original MIT terms.
+
+Source files carry the identifier `SPDX-License-Identifier: LicenseRef-MITNC-1.1`;
+Cargo metadata uses `license-file = "../../LICENSE"` (crates.io does not accept
+`LicenseRef-*` in the `license` field).

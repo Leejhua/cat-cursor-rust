@@ -3,7 +3,7 @@ name = "catcursor"
 description = "Cat Cursor desktop companion — Windows and Linux (KDE Plasma Wayland) edition"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file = "../../LICENSE"
 
 [[bin]]
 name = "catcursor"
