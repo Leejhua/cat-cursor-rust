@@ -19,7 +19,7 @@
 //! bottom-left of the primary display, Y up). Each platform module converts to/from its
 //! physical OS coordinates internally.
 
-use catcore::canvas::{CatCanvas, Color};
+use catcore::canvas::{CatCanvas, Color, LineCap};
 use catcore::corner_play::CornerEnvironment;
 use catcore::geom::{Point, Rect};
 use catcore::renderer::{self, RenderOptions};
@@ -346,6 +346,79 @@ fn render_pointer_dot(style: PointerDotStyle, center: Point, scale: f64) -> Fram
             canvas.add_ellipse(dot.mid_x(), dot.mid_y(), dot.width * 0.5, dot.height * 0.5);
             canvas.stroke_path();
         }
+        PointerDotStyle::Yarn => {
+            // A little ball of yarn the cat chases. Port extension (not in the Swift
+            // original): coral ball with wound-thread arcs, white rim, trailing loose end.
+            let r = 6.4;
+            let bcx = c.x - 1.2;
+            let bcy = c.y + 2.6;
+
+            // Soft drop shadow, same treatment as the classic dot.
+            canvas.set_fill_color(Color::rgba(0.0, 0.0, 0.0, 0.12));
+            canvas.fill_ellipse(Rect::new(
+                bcx - r - 1.6,
+                bcy - r - 3.2,
+                (r + 1.6) * 2.0,
+                (r + 1.6) * 2.0,
+            ));
+
+            // Ball body.
+            canvas.set_fill_color(Color::hex(0xE2575E, 1.0));
+            canvas.fill_ellipse(Rect::new(bcx - r, bcy - r, r * 2.0, r * 2.0));
+
+            // Wound threads, clipped to the ball.
+            canvas.save();
+            canvas.begin_path();
+            canvas.add_ellipse(bcx, bcy, r, r);
+            canvas.clip();
+
+            canvas.set_line_cap(LineCap::Round);
+            // Shallow wraps across the ball (alternating curvature = wound look).
+            let wraps: [(f64, f64, bool); 3] = [(-2.9, 3.2, false), (0.6, 3.8, true), (3.9, 2.8, false)];
+            for (dy, bulge, flip) in wraps {
+                canvas.set_stroke_color(Color::hex(0xA83C44, 0.92));
+                canvas.set_line_width(1.15);
+                canvas.begin_path();
+                canvas.move_to(bcx - r, bcy + dy);
+                let cy = if flip { bcy + dy - bulge } else { bcy + dy + bulge };
+                canvas.quad_to(bcx, cy, bcx + r, bcy + dy - 0.9);
+                canvas.stroke_path();
+
+                canvas.set_stroke_color(Color::hex(0xF2909A, 0.75));
+                canvas.set_line_width(0.8);
+                canvas.begin_path();
+                canvas.move_to(bcx - r, bcy + dy + 1.1);
+                let cy2 = if flip { bcy + dy + 1.1 - bulge * 0.8 } else { bcy + dy + 1.1 + bulge * 0.8 };
+                canvas.quad_to(bcx, cy2, bcx + r, bcy + dy + 0.2);
+                canvas.stroke_path();
+            }
+            // Two steeper crossing threads near the top to break the parallel look.
+            for (sx, ex) in [(-4.6_f64, 3.6_f64), (-3.0, 4.4)] {
+                canvas.set_stroke_color(Color::hex(0xB8434B, 0.85));
+                canvas.set_line_width(1.0);
+                canvas.begin_path();
+                canvas.move_to(bcx + sx, bcy - r);
+                canvas.quad_to(bcx + sx + 5.2, bcy + 1.5, bcx + ex, bcy + r);
+                canvas.stroke_path();
+            }
+            canvas.restore();
+
+            // White die-cut rim, consistent with the cat sticker aesthetic.
+            canvas.set_stroke_color(Color::rgba(1.0, 1.0, 1.0, 0.92));
+            canvas.set_line_width(1.15);
+            canvas.begin_path();
+            canvas.add_ellipse(bcx, bcy, r, r);
+            canvas.stroke_path();
+
+            // Loose end trailing off the lower-right of the ball.
+            canvas.set_stroke_color(Color::hex(0xD6535B, 1.0));
+            canvas.set_line_width(1.25);
+            canvas.begin_path();
+            canvas.move_to(bcx + 4.2, bcy - 4.8);
+            canvas.quad_to(bcx + 8.8, bcy - 6.6, bcx + 11.0, bcy - 3.6);
+            canvas.quad_to(bcx + 12.4, bcy - 1.4, bcx + 10.2, bcy - 0.9);
+            canvas.stroke_path();
+        }
         PointerDotStyle::Laser => {
             // Glowing red laser dot: radial-gradient halo (approximated with rings),
             // red core with white rim, tiny specular highlight.
@@ -388,3 +461,36 @@ fn render_pointer_dot(style: PointerDotStyle, center: Point, scale: f64) -> Fram
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn has_visible_pixel(frame: &FrameImage) -> bool {
+        frame.pixels.chunks_exact(4).any(|px| px[3] > 0)
+    }
+
+    #[test]
+    fn yarn_dot_renders_visible_pixels() {
+        let frame = render_pointer_dot(PointerDotStyle::Yarn, Point::new(500.0, 300.0), 1.0);
+        assert_eq!(frame.width, DOT_WINDOW_SIZE as u32);
+        assert_eq!(frame.height, DOT_WINDOW_SIZE as u32);
+        assert!(has_visible_pixel(&frame), "yarn dot should draw something");
+        // The ball should be coral-red: some pixel must have r > b noticeably.
+        assert!(frame
+            .pixels
+            .chunks_exact(4)
+            .any(|px| px[3] > 128 && px[0] as i32 > px[2] as i32 + 20));
+    }
+
+    #[test]
+    fn classic_and_laser_dots_render() {
+        for style in [PointerDotStyle::Classic, PointerDotStyle::Laser] {
+            let frame = render_pointer_dot(style, Point::ZERO, 2.0);
+            assert_eq!(frame.width, (DOT_WINDOW_SIZE * 2.0) as u32);
+            assert!(has_visible_pixel(&frame), "{style:?} should draw something");
+        }
+        let off = render_pointer_dot(PointerDotStyle::Off, Point::ZERO, 1.0);
+        assert!(!has_visible_pixel(&off), "off style must be fully transparent");
+    }
+}

@@ -358,6 +358,7 @@ impl PointerDotStyle {
             PointerDotStyle::Off => "关闭",
             PointerDotStyle::Classic => "圆点",
             PointerDotStyle::Laser => "激光",
+            PointerDotStyle::Yarn => "毛线团",
         }
     }
 }

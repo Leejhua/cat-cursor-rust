@@ -317,13 +317,17 @@ pub enum PointerDotStyle {
     Classic,
     #[serde(rename = "laser")]
     Laser,
+    /// A little ball of yarn the cat chases (port extension, not in the Swift original).
+    #[serde(rename = "yarn")]
+    Yarn,
 }
 
 impl PointerDotStyle {
-    pub const ALL: [PointerDotStyle; 3] = [
+    pub const ALL: [PointerDotStyle; 4] = [
         PointerDotStyle::Off,
         PointerDotStyle::Classic,
         PointerDotStyle::Laser,
+        PointerDotStyle::Yarn,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -331,6 +335,7 @@ impl PointerDotStyle {
             PointerDotStyle::Off => "off",
             PointerDotStyle::Classic => "classic",
             PointerDotStyle::Laser => "laser",
+            PointerDotStyle::Yarn => "yarn",
         }
     }
 
@@ -343,6 +348,7 @@ impl PointerDotStyle {
             PointerDotStyle::Off => "Off",
             PointerDotStyle::Classic => "Dot",
             PointerDotStyle::Laser => "Laser",
+            PointerDotStyle::Yarn => "Yarn",
         }
     }
 }
@@ -688,6 +694,12 @@ mod tests {
         }
         assert_eq!(serde_json::to_string(&CatClip::LieDown).unwrap(), "\"lieDown\"");
         assert_eq!(serde_json::to_string(&CatClip::SpinAndFall).unwrap(), "\"spinAndFall\"");
+        for style in PointerDotStyle::ALL {
+            let s = serde_json::to_string(&style).unwrap();
+            let back: PointerDotStyle = serde_json::from_str(&s).unwrap();
+            assert_eq!(style, back);
+        }
+        assert_eq!(serde_json::to_string(&PointerDotStyle::Yarn).unwrap(), "\"yarn\"");
     }
 
     #[test]
