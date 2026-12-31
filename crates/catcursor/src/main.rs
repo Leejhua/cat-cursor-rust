@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.1
 // Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
 
+// GUI app: use the Windows subsystem in release builds so no console window is
+// created when the exe is double-clicked. Debug builds keep the console so
+// CATCURSOR_PERF/TRACE diagnostics remain visible.
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+
 mod actions;
 mod app;
 mod platform;
