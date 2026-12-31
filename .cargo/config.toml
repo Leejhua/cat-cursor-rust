@@ -1,0 +1,10 @@
+# Cargo configuration for this workstation.
+# The MSVC Build Tools install on this machine is missing the desktop msvcrt.lib, so this
+# project builds with the windows-gnu target using Rust's bundled self-contained MinGW
+# libraries and rust-lld — no external MinGW/MSVC required.
+# On a machine with a complete MSVC install, delete this file and the directory override
+# (`rustup override unset`) to build with the default MSVC toolchain instead.
+
+[target.x86_64-pc-windows-gnu]
+linker = "rust-lld"
+rustflags = ["-C", "link-self-contained=yes"]

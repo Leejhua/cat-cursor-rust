@@ -1,0 +1,56 @@
+[package]
+name = "catcursor"
+description = "Cat Cursor desktop companion — Windows and Linux (KDE Plasma Wayland) edition"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "catcursor"
+path = "src/main.rs"
+
+[dependencies]
+catcore = { path = "../catcore" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Audio: mp3 cues with per-play pitch (resampling) and looping. Cross-platform
+# (cpal: WASAPI on Windows, ALSA/Pulse on Linux — Linux builds need libasound2-dev).
+rodio = { version = "0.23.0", default-features = false, features = ["playback", "mp3"] }
+
+[target.'cfg(windows)'.dependencies]
+# Win32 bindings — 0.101.0 verified 2026-12-31 (see docs/research-windows.md).
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+] }
+# Tray icon + menus (muda is re-exported as tray_icon::menu). MUST be created on the
+# thread that runs the GetMessageW loop (main thread).
+tray-icon = "0.29.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Overlay window: KWin layer-shell (zwlr_layer_shell_v1, supported since Plasma 5.25).
+smithay-client-toolkit = "0.21.1"
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+calloop = "0.14.5"
+# D-Bus: KWin script bridge (cursor pos / output geometry) + KGlobalAccel hotkey.
+zbus = "6.11.1"
+# Tray icon: pure-Rust StatusNotifierItem backend (no GTK) — same API as Windows build.
+tray-icon = { version = "0.29.0", default-features = false, features = ["ksni"] }
+# Volume monitoring over PipeWire-pulse.
+libpulse-binding = "2.30.1"
+# Global input events (clicks/scroll/keys) from /dev/input (requires `input` group).
+evdev = "0.13.2"
